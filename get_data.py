@@ -9,6 +9,14 @@ from bs4 import BeautifulSoup
 from loguru import logger
 from config import os, name_path, data_file_name
 
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    ),
+    "Referer": "https://datachart.500.com/dlt/history/",
+}
+
 parser = argparse.ArgumentParser()
 parser.add_argument('--name', default="ssq", type=str, help="选择爬取数据: 双色球/大乐透")
 args = parser.parse_args()
@@ -24,18 +32,6 @@ def get_url(name):
     return url, path
 
 
-def get_current_number(name):
-    """ 获取最新一期数字
-    :return: int
-    """
-    url, _ = get_url(name)
-    r = requests.get("{}{}".format(url, "history.shtml"), verify=False)
-    r.encoding = "gb2312"
-    soup = BeautifulSoup(r.text, "lxml")
-    current_num = soup.find("div", class_="wrap_datachart").find("input", id="end")["value"]
-    return current_num
-
-
 def spider(name, start, end, mode):
     """ 爬取历史数据
     :param name 玩法
@@ -46,8 +42,8 @@ def spider(name, start, end, mode):
     """
     url, path = get_url(name)
     url = "{}{}{}".format(url, path.format(start), end)
-    r = requests.get(url=url, verify=False)
-    r.encoding = "gb2312"
+    r = requests.get(url=url, headers=HEADERS, verify=False)
+    r.encoding = "utf-8"
     soup = BeautifulSoup(r.text, "lxml")
     trs = soup.find("tbody", attrs={"id": "tdata"}).find_all("tr")
     data = []
@@ -80,16 +76,11 @@ def run(name):
     :param name: 玩法名称
     :return:
     """
-    current_number = get_current_number(name)
-    logger.info("【{}】最新一期期号：{}".format(name_path[name]["name"], current_number))
     logger.info("正在获取【{}】数据。。。".format(name_path[name]["name"]))
     if not os.path.exists(name_path[name]["path"]):
         os.makedirs(name_path[name]["path"])
-    data = spider(name, 1, current_number, "train")
-    if "data" in os.listdir(os.getcwd()):
-        logger.info("【{}】数据准备就绪，共{}期, 下一步可训练模型...".format(name_path[name]["name"], len(data)))
-    else:
-        logger.error("数据文件不存在！")
+    data = spider(name, 1, 99999, "train")
+    logger.info("【{}】数据准备就绪，共{}期, 下一步可训练模型...".format(name_path[name]["name"], len(data)))
 
 
 if __name__ == "__main__":

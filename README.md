@@ -1,47 +1,158 @@
-# 双色球+大乐透彩票AI预测
+# 彩票预测项目（DLT & SSQ）
 
-## Installing
-        
-* step1，安装anaconda(可参考https://zhuanlan.zhihu.com/p/32925500)；
+> **⚠️ 免责声明**：本项目是一个数据科学与机器学习的技术练习项目，**不具有任何实际预测彩票开奖结果的能力**。彩票开奖是独立随机过程，历史数据对未来开奖没有任何预测价值。请勿基于本项目进行真实投注，作者不对任何因此产生的财务损失负责。
 
-* step2，创建一个conda环境，conda create -n your_env_name python=3.6；
-       
-* step3，进入创建conda的环境 conda activate your_env_name，然后执行pip install -r requirements.txt；
-       
-* step4，按照Getting Started执行即可，推荐使用PyCharm
+## 项目简介
 
-## Getting Started
+本项目基于 Python + TensorFlow 实现了一个彩票数据爬取、模型训练和"预测"的完整流程，支持中国体彩大乐透（DLT）和福彩双色球（SSQ）两种玩法。
 
-```python
-python get_data.py  --name ssq  # 执行获取双色球训练数据
+项目核心动机是**探索机器学习在不可预测随机过程中的行为边界**，并通过对比"AI 模型"与完全随机策略的回测结果，展示彩票预测的统计学本质。
+
+## 技术栈
+
+- **Python 3.6+**
+- **TensorFlow 2.x**（以 `tf.compat.v1` 兼容模式运行，用于支持 `tensorflow-addons` 的 CRF 层）
+- **LSTM + CRF** 序列模型
+- **requests + BeautifulSoup** 数据爬取
+
+## 项目结构
+
 ```
-如果出现解析错误，应该看看网页 http://datachart.500.com/ssq/history/newinc/history.php 是否可以正常访问
-若要大乐透，替换参数 --name dlt 即可
-
-```python
-python run_train_model.py --name ssq  # 执行训练双色球模型
-``` 
-开始模型训练，先训练红球模型，再训练蓝球模型，模型参数和超参数在 config.py 文件中自行配置
-具体训练时间消耗与模型参数和超参数相关。
-
-```python
-python run_predict.py  --name ssq # 执行双色球模型预测
+.
+├── config.py              # 模型参数与路径配置
+├── get_data.py            # 从 500.com 爬取历史开奖数据
+├── modeling.py            # LSTM + CRF 模型定义
+├── run_train_model.py     # 模型训练入口
+├── run_predict.py         # 模型预测入口
+├── random_backtest.py     # 完全随机策略回测脚本
+├── requirements.txt       # Python 依赖
+└── README.md              # 本文件
 ```
-预测结果会打印在控制台
 
-## Update
+## 快速开始
 
-* 新增模型预测评估，可以自行调整训练集和测试集比例，建议训练集采样比例高于0.5
+### 1. 安装依赖
 
-* 修复大乐透蓝球号码预测超出取值范围问题，修复训练传参数导致数据维度不匹配问题
+```bash
+pip install -r requirements.txt
+```
 
-* 有盆友反馈想要个大乐透的预测玩法，加入对大乐透的数据爬取，模型训练，模型预测等功能，通过传入执行参数 --name dlt即可。
+### 2. 获取历史数据
 
-* 为了降低本项目的使用门槛，废弃docker模式和微服务，按照Getting Started执行脚本，即可获取预测结果。
+```bash
+# 大乐透
+python get_data.py --name dlt
 
-* 非常开心有更多的同志们关注项目，并且提出了很多宝贵的问题，但是由于工作较忙，没有给大家比较完善的解答，再次说句抱歉，
-大部分问题都是安装依赖问题，我更新了requirements.txt中相关库版本，应该可以解决。
+# 双色球
+python get_data.py --name ssq
+```
 
-* 之前有issue反应，因为不同红球模型预测会有重复号码出现，所以将红球序列整体作为一个序列模型看待，推翻之前红球之间相互独立设定，
-因为序列模型预测要引入crf层，相关API必须在 tf.compat.v1.disable_eager_execution()下，故整个模型采用 1.x 构建和训练模式，
-在 2.x 的tensorflow中 tf.compat.v1.XXX 保留了 1.x 的接口方式。
+数据将保存到 `data/dlt/data.csv` 或 `data/ssq/data.csv`。
+
+### 3. 训练模型
+
+```bash
+# 大乐透
+python run_train_model.py --name dlt
+
+# 双色球
+python run_train_model.py --name ssq
+```
+
+模型参数可在 `config.py` 中调整。
+
+### 4. 预测下一期
+
+```bash
+# 大乐透
+python run_predict.py --name dlt
+
+# 双色球
+python run_predict.py --name ssq
+```
+
+### 5. 随机策略回测（推荐）
+
+运行随机策略回测，对比"AI 预测"与完全随机在历史数据上的表现：
+
+```bash
+python random_backtest.py --data data/dlt/data.csv --bets 1
+```
+
+参数说明：
+- `--data`: 历史数据 CSV 路径
+- `--bets`: 每期随机投注数量（默认 1 注）
+- `--seed`: 随机种子（默认 42，保证结果可复现）
+
+## 模型架构
+
+### 红球模型（LSTM + CRF）
+
+```
+Input: (batch, window_size, ball_num)
+  ├── Embedding(vocab_size, embedding_dim)
+  ├── first_lstm:  对每个球独立做 LSTM（时间维度建模）
+  ├── second_lstm: 对球序列做 LSTM（球间依赖建模）
+  ├── Dense(n_class) → CRF 层
+  └── CRF Viterbi 解码输出最优序列
+```
+
+### 蓝球模型
+
+- **双色球**：单球分类（`SignalLstmModel` + Softmax）
+- **大乐透**：双球序列（`LstmWithCRFModel`，同红球）
+
+## 关键技术说明
+
+1. **CRF 的作用**：通过转移矩阵约束输出序列，避免重复号码，并学习球号间的顺序关系。但请注意，这**不是预测规律**，而是数据预处理约束（开奖号码本身就是升序排列的）。
+
+2. **数据顺序**：爬取的数据按**最新→最旧**排列，滑动窗口构建样本时用历史信息预测较新的一期。
+
+3. **TensorFlow 兼容模式**：由于 `tensorflow-addons` 的 CRF API 需要图模式，项目使用 `tf.compat.v1.disable_eager_execution()` 在 TF 2.x 中运行 1.x 代码。
+
+## 随机回测结果示例
+
+以 2864 期大乐透历史数据、每期 1 注随机号码为例：
+
+| 指标 | 数值 |
+|---|---|
+| 总投入 | 5,728 元 |
+| 总奖金（估算） | 1,225 元 |
+| **净盈亏** | **-4,503 元** |
+| **ROI** | **-78.61%** |
+
+奖项命中（1 注/期）：
+- 九等奖（5元）：180 次（实际 6.28%，理论 ~6.67%）
+- 八等奖（15元）：15 次
+- 七等奖（100元）：1 次
+- 五等奖及以上：0 次
+
+**结论**：完全随机的命中分布与理论概率高度吻合，不存在任何可被利用的预测优势。
+
+## 为什么彩票无法预测？
+
+从数学角度：
+- 每次开奖是**独立同分布（i.i.d.）的均匀随机抽样**
+- 历史开奖与未来开奖之间的**互信息为零**
+- 任何模型（LSTM、Transformer、甚至 GPT-5）都无法从纯随机序列中提取预测信号
+
+当前 LSTM+CRF 模型学到的只是：
+- 每个位置的经验边缘分布（如第 1 位很少出 >20 的球）
+- 号码必须升序排列的约束
+
+这些"模式"对预测未来开奖**毫无帮助**。
+
+## 伦理与法律声明
+
+- 本项目仅供技术学习与研究使用
+- **禁止**以"AI 预测准确率 XX%"为由进行商业推广、收费荐号或诱导投注
+- 根据《彩票管理条例》，未经许可从事彩票预测收费服务可能涉嫌违法
+- 作者强烈建议：不要基于任何"预测模型"进行真实投注
+
+## 许可证
+
+MIT License
+
+## 致谢
+
+本项目原始代码 fork 自 [BigCat](https://github.com/BigCat) 的彩票预测项目，在此基础上进行了代码清理、数据修复和随机回测实验。
